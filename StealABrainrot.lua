@@ -230,7 +230,8 @@ local function addToggle(text, key, callback)
     return b
 end
 
-local function addSlider(text, key, minv, maxv, default)
+local function addSlider(text, key, minv, maxv, default, step)
+    step = step or 5
     S[key] = default
     local holder = Instance.new("Frame")
     holder.Size = UDim2.new(1, 0, 0, 44)
@@ -265,10 +266,10 @@ local function addSlider(text, key, minv, maxv, default)
         l.Text = text .. " : " .. S[key]
     end
     minus.MouseButton1Click:Connect(function()
-        S[key] = math.max(minv, S[key] - 5) upd()
+        S[key] = math.max(minv, S[key] - step) upd()
     end)
     plus.MouseButton1Click:Connect(function()
-        S[key] = math.min(maxv, S[key] + 5) upd()
+        S[key] = math.min(maxv, S[key] + step) upd()
     end)
     return holder
 end
@@ -309,10 +310,13 @@ local function startLagger()
     end
     task.spawn(function()
         while S.Lagger and _G.SABHubRunning do
+            local strength = S.LaggerStrength or 2
+            local choke = ({0.3, 0.5, 0.8})[strength] or 0.5
+            local release = ({0.25, 0.2, 0.15})[strength] or 0.2
             laggerSetLimit(1)      -- choke: opponents see you frozen
-            task.wait(0.5)
+            task.wait(choke)
             laggerSetLimit(100000) -- release: you teleport for them
-            task.wait(0.2)
+            task.wait(release)
         end
         laggerSetLimit(100000)
     end)
@@ -320,11 +324,11 @@ local function startLagger()
     laggerConns.stepped = RunService.Stepped:Connect(function()
         local root, hum = getRoot(), getHum()
         if not root or not hum or hum.Health <= 0 then return end
-        -- velocity speed: the game resets WalkSpeed, this bypasses it
-        if hum.MoveDirection.Magnitude > 0.1 then
-            local vel0 = root.AssemblyLinearVelocity
-            local dir = hum.MoveDirection
-            root.AssemblyLinearVelocity = Vector3.new(dir.X * S.LaggerSpeed, vel0.Y, dir.Z * S.LaggerSpeed)
+        -- CFrame-step speed: small steps stay under the game's
+        -- speed anti-cheat; WalkSpeed and velocity get reset/flung
+        if hum.MoveDirection.Magnitude > 0.1 and S.LaggerSpeed > 16 then
+            local extra = (S.LaggerSpeed - 16) / 60
+            root.CFrame = root.CFrame + hum.MoveDirection * extra
         end
         local vel = root.AssemblyLinearVelocity
         local horiz = Vector3.new(vel.X, 0, vel.Z)
@@ -369,6 +373,7 @@ addToggle("Packet Lagger + Speed", "Lagger", function(on)
     if on then startLagger() else stopLagger() end
 end)
 addSlider("Lagger Speed", "LaggerSpeed", 16, 200, 50)
+addSlider("Lagger Strength 1-3", "LaggerStrength", 1, 3, 2, 1)
 
 addLabel("— Steal / Base —")
 addToggle("Instant Prompt (no hold)", "InstantPrompt")
@@ -418,21 +423,10 @@ task.spawn(function()
     while _G.SABHubRunning do
         local hum = getHum()
         if hum then
-            if S.Speed and not S.Fly then
-                local root = getRoot()
-                if root and hum.MoveDirection.Magnitude > 0.1 then
-                    local vel0 = root.AssemblyLinearVelocity
-                    local dir = hum.MoveDirection
-                    root.AssemblyLinearVelocity = Vector3.new(dir.X * S.SpeedValue, vel0.Y, dir.Z * S.SpeedValue)
-                end
-            elseif S.StealBoost then
+            if S.StealBoost and not S.Speed then
                 -- Boost only a bit above default while the toggle is on,
                 -- useful to run a stolen brainrot back home faster.
                 if hum.WalkSpeed < 40 then hum.WalkSpeed = 40 end
-            end
-            if S.Jump then
-                hum.UseJumpPower = true
-                hum.JumpPower = S.JumpValue
             end
             if S.AntiRagdoll then
                 pcall(function()
@@ -445,6 +439,18 @@ task.spawn(function()
             end
         end
         task.wait(0.15)
+    end
+end)
+
+-- Speed bypass: CFrame steps under the anti-cheat threshold
+RunService.Stepped:Connect(function()
+    if S.Speed and not S.Fly and _G.SABHubRunning then
+        local root, hum = getRoot(), getHum()
+        if root and hum and hum.Health > 0
+            and hum.MoveDirection.Magnitude > 0.1 and S.SpeedValue > 16 then
+            local extra = (S.SpeedValue - 16) / 60
+            root.CFrame = root.CFrame + hum.MoveDirection * extra
+        end
     end
 end)
 
@@ -462,40 +468,33 @@ end)
 
 -- Infinite Jump
 UserInputService.JumpRequest:Connect(function()
-    if S.InfJump and _G.SABHubRunning then
-        local hum = getHum()
-        if hum then hum:ChangeState(Enum.HumanoidStateType.Jumping) end
+    if not _G.SABHubRunning then return end
+    local hum, root = getHum(), getRoot()
+    if not hum or not root then return end
+    if S.Jump then
+        -- impulse jump: the game resets JumpPower
+        local vel = root.AssemblyLinearVelocity
+        root.AssemblyLinearVelocity = Vector3.new(vel.X, S.JumpValue, vel.Z)
+    elseif S.InfJump then
+        hum:ChangeState(Enum.HumanoidStateType.Jumping)
     end
 end)
 
--- Fly (works with mobile joystick + camera direction)
-local flyBV, flyBG = nil, nil
-task.spawn(function()
-    while _G.SABHubRunning do
-        local root = getRoot()
-        local hum = getHum()
-        if S.Fly and root and hum then
-            if not flyBV then
-                flyBV = Instance.new("BodyVelocity")
-                flyBV.MaxForce = Vector3.new(9e9, 9e9, 9e9)
-                flyBV.Parent = root
-                flyBG = Instance.new("BodyGyro")
-                flyBG.MaxTorque = Vector3.new(9e9, 9e9, 9e9)
-                flyBG.P = 9e4
-                flyBG.Parent = root
+-- Fly: CFrame movement (BodyVelocity gets blocked by the game)
+RunService.Stepped:Connect(function()
+    if S.Fly and _G.SABHubRunning then
+        local root, hum = getRoot(), getHum()
+        if root and hum and hum.Health > 0 then
+            local step = S.FlySpeed / 60
+            local move = hum.MoveDirection * step
+            if hum.Jump then
+                move = move + Vector3.new(0, step, 0)
             end
-            local cam = Workspace.CurrentCamera
-            flyBG.CFrame = cam.CFrame
-            flyBV.Velocity = hum.MoveDirection * S.FlySpeed + Vector3.new(0, hum.Jump and 20 or 0, 0)
-            hum.PlatformStand = false
-        else
-            if flyBV then flyBV:Destroy() flyBV = nil end
-            if flyBG then flyBG:Destroy() flyBG = nil end
+            root.CFrame = root.CFrame + move
+            local vel = root.AssemblyLinearVelocity
+            root.AssemblyLinearVelocity = Vector3.new(vel.X, 0, vel.Z)
         end
-        task.wait(0.05)
     end
-    if flyBV then flyBV:Destroy() end
-    if flyBG then flyBG:Destroy() end
 end)
 
 -- Instant Prompt: set every prompt's HoldDuration to 0
