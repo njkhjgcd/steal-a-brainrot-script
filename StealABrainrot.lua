@@ -43,6 +43,7 @@ local S = {
     AutoLock = false,
     AntiRagdoll = false,
     StealBoost = false,
+    Lagger = false, LaggerSpeed = 100,
 }
 getgenv().SABSettings = S
 
@@ -286,6 +287,74 @@ local function addButton(text, callback)
     return b
 end
 
+
+--=====================================================
+-- Lagger (desync + speed) - PvP
+-- Opponents see you teleporting/choppy, hits register badly,
+-- anti-cheat keeps pulling them back. You run at LaggerSpeed.
+--=====================================================
+local laggerConns = {}
+local laggerRealCF, laggerChar = nil, nil
+local laggerOffset = CFrame.new()
+local laggerLastChange = 0
+
+local function laggerNewOffset()
+    local angle = math.random() * math.pi * 2
+    local radius = math.random(3, 5)
+    laggerOffset = CFrame.new(math.cos(angle) * radius, 0, math.sin(angle) * radius)
+end
+
+LocalPlayer.CharacterAdded:Connect(function()
+    laggerRealCF = nil
+    laggerChar = nil
+end)
+
+local function startLagger()
+    laggerNewOffset()
+    laggerConns.heartbeat = RunService.Heartbeat:Connect(function()
+        local root, hum = getRoot(), getHum()
+        if not root or not hum or hum.Health <= 0 then return end
+        if tick() - laggerLastChange > 0.2 then
+            laggerLastChange = tick()
+            laggerNewOffset()
+        end
+        laggerChar = getChar()
+        laggerRealCF = root.CFrame
+        root.CFrame = laggerRealCF * laggerOffset
+        hum.WalkSpeed = S.LaggerSpeed
+    end)
+    laggerConns.stepped = RunService.Stepped:Connect(function()
+        local root, hum = getRoot(), getHum()
+        if not root or not hum or hum.Health <= 0 then return end
+        if laggerRealCF and laggerChar == getChar()
+            and (root.Position - laggerRealCF.Position).Magnitude < 25 then
+            root.CFrame = laggerRealCF
+        end
+        local md = hum.MoveDirection
+        if md.Magnitude > 0.1 then
+            local vel = root.AssemblyLinearVelocity
+            root.AssemblyLinearVelocity = Vector3.new(md.X * S.LaggerSpeed, vel.Y, md.Z * S.LaggerSpeed)
+        end
+    end)
+end
+
+local function stopLagger()
+    for _, conn in pairs(laggerConns) do
+        conn:Disconnect()
+    end
+    laggerConns = {}
+    local root, hum = getRoot(), getHum()
+    if root and laggerRealCF and laggerChar == getChar()
+        and (root.Position - laggerRealCF.Position).Magnitude < 25 then
+        root.CFrame = laggerRealCF
+    end
+    if hum and not S.Speed then
+        hum.WalkSpeed = 16
+    end
+    laggerRealCF = nil
+    laggerChar = nil
+end
+
 --=====================================================
 -- Menu items
 --=====================================================
@@ -300,6 +369,12 @@ addSlider("Fly Speed", "FlySpeed", 10, 200, 50)
 addToggle("Noclip", "Noclip")
 addToggle("Infinite Jump", "InfJump")
 addToggle("Anti Ragdoll", "AntiRagdoll")
+
+addLabel("— PvP —")
+addToggle("Lagger (desync + speed)", "Lagger", function(on)
+    if on then startLagger() else stopLagger() end
+end)
+addSlider("Lagger Speed", "LaggerSpeed", 16, 200, 100)
 
 addLabel("— Steal / Base —")
 addToggle("Instant Prompt (no hold)", "InstantPrompt")
@@ -333,6 +408,7 @@ MinBtn.MouseButton1Click:Connect(function()
     MinBtn.Text = minimized and "+" or "-"
 end)
 CloseBtn.MouseButton1Click:Connect(function()
+    stopLagger()
     _G.SABHubRunning = false
     ScreenGui:Destroy()
 end)
