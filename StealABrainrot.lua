@@ -310,9 +310,9 @@ local function startLagger()
     task.spawn(function()
         while S.Lagger and _G.SABHubRunning do
             laggerSetLimit(1)      -- choke: opponents see you frozen
-            task.wait(0.35)
+            task.wait(0.5)
             laggerSetLimit(100000) -- release: you teleport for them
-            task.wait(0.15)
+            task.wait(0.2)
         end
         laggerSetLimit(100000)
     end)
@@ -320,7 +320,12 @@ local function startLagger()
     laggerConns.stepped = RunService.Stepped:Connect(function()
         local root, hum = getRoot(), getHum()
         if not root or not hum or hum.Health <= 0 then return end
-        hum.WalkSpeed = S.LaggerSpeed
+        -- velocity speed: the game resets WalkSpeed, this bypasses it
+        if hum.MoveDirection.Magnitude > 0.1 then
+            local vel0 = root.AssemblyLinearVelocity
+            local dir = hum.MoveDirection
+            root.AssemblyLinearVelocity = Vector3.new(dir.X * S.LaggerSpeed, vel0.Y, dir.Z * S.LaggerSpeed)
+        end
         local vel = root.AssemblyLinearVelocity
         local horiz = Vector3.new(vel.X, 0, vel.Z)
         local cap = S.LaggerSpeed + 25
@@ -413,8 +418,13 @@ task.spawn(function()
     while _G.SABHubRunning do
         local hum = getHum()
         if hum then
-            if S.Speed then
-                hum.WalkSpeed = S.SpeedValue
+            if S.Speed and not S.Fly then
+                local root = getRoot()
+                if root and hum.MoveDirection.Magnitude > 0.1 then
+                    local vel0 = root.AssemblyLinearVelocity
+                    local dir = hum.MoveDirection
+                    root.AssemblyLinearVelocity = Vector3.new(dir.X * S.SpeedValue, vel0.Y, dir.Z * S.SpeedValue)
+                end
             elseif S.StealBoost then
                 -- Boost only a bit above default while the toggle is on,
                 -- useful to run a stolen brainrot back home faster.
