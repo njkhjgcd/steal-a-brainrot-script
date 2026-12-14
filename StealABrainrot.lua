@@ -43,7 +43,7 @@ local S = {
     AutoLock = false,
     AntiRagdoll = false,
     StealBoost = false,
-    Lagger = false, LaggerSpeed = 100,
+    Lagger = false, LaggerSpeed = 50,
 }
 getgenv().SABSettings = S
 
@@ -300,7 +300,7 @@ local laggerLastChange = 0
 
 local function laggerNewOffset()
     local angle = math.random() * math.pi * 2
-    local radius = math.random(3, 5)
+    local radius = math.random(15, 25) / 10
     laggerOffset = CFrame.new(math.cos(angle) * radius, 0, math.sin(angle) * radius)
 end
 
@@ -314,7 +314,7 @@ local function startLagger()
     laggerConns.heartbeat = RunService.Heartbeat:Connect(function()
         local root, hum = getRoot(), getHum()
         if not root or not hum or hum.Health <= 0 then return end
-        if tick() - laggerLastChange > 0.2 then
+        if tick() - laggerLastChange > 0.25 then
             laggerLastChange = tick()
             laggerNewOffset()
         end
@@ -329,11 +329,6 @@ local function startLagger()
         if laggerRealCF and laggerChar == getChar()
             and (root.Position - laggerRealCF.Position).Magnitude < 25 then
             root.CFrame = laggerRealCF
-        end
-        local md = hum.MoveDirection
-        if md.Magnitude > 0.1 then
-            local vel = root.AssemblyLinearVelocity
-            root.AssemblyLinearVelocity = Vector3.new(md.X * S.LaggerSpeed, vel.Y, md.Z * S.LaggerSpeed)
         end
     end)
 end
@@ -374,7 +369,7 @@ addLabel("— PvP —")
 addToggle("Lagger (desync + speed)", "Lagger", function(on)
     if on then startLagger() else stopLagger() end
 end)
-addSlider("Lagger Speed", "LaggerSpeed", 16, 200, 100)
+addSlider("Lagger Speed", "LaggerSpeed", 16, 200, 50)
 
 addLabel("— Steal / Base —")
 addToggle("Instant Prompt (no hold)", "InstantPrompt")

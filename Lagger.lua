@@ -1,4 +1,4 @@
--- Lagger.lua v3
+-- Lagger.lua v4
 -- Opponent desync/lagger + speed for Steal a Brainrot (Delta / mobile friendly)
 -- Keyless. Run it in Delta, tap Lagger ON. Tap again or X to turn off.
 -- v3 fixes: buttons work on touch (drag only from title bar), no velocity
@@ -12,7 +12,7 @@ local UserInputService = game:GetService("UserInputService")
 local player = Players.LocalPlayer
 
 local laggerOn = false
-local speed = 100
+local speed = 50
 local connections = {}
 
 local function getParts()
@@ -31,7 +31,7 @@ local lastOffsetChange = 0
 
 local function newOffset()
 	local angle = math.random() * math.pi * 2
-	local radius = math.random(3, 5)
+	local radius = math.random(15, 25) / 10
 	fakeOffset = CFrame.new(math.cos(angle) * radius, 0, math.sin(angle) * radius)
 end
 
@@ -50,7 +50,7 @@ local function startLagger()
 		local char, hrp, hum = getParts()
 		if not hrp or not hum or hum.Health <= 0 then return end
 
-		if tick() - lastOffsetChange > 0.2 then
+		if tick() - lastOffsetChange > 0.25 then
 			lastOffsetChange = tick()
 			newOffset()
 		end
@@ -68,11 +68,6 @@ local function startLagger()
 		if realCFrame and stateChar == char
 			and (hrp.Position - realCFrame.Position).Magnitude < 25 then
 			hrp.CFrame = realCFrame
-		end
-		local md = hum.MoveDirection
-		if md.Magnitude > 0.1 then
-			local vel = hrp.AssemblyLinearVelocity
-			hrp.AssemblyLinearVelocity = Vector3.new(md.X * speed, vel.Y, md.Z * speed)
 		end
 	end)
 end
