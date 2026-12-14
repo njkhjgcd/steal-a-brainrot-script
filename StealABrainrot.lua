@@ -289,65 +289,59 @@ end
 
 
 --=====================================================
--- Lagger (desync + speed) - PvP
--- Opponents see you teleporting/choppy, hits register badly,
--- anti-cheat keeps pulling them back. You run at LaggerSpeed.
+-- Packet Lagger + Speed - PvP
+-- Chokes outgoing movement packets in short bursts: opponents
+-- see you frozen, then teleporting. Your character is never
+-- moved, so there is no physics fling. Speed via WalkSpeed.
 --=====================================================
+local NetworkClient = game:GetService("NetworkClient")
 local laggerConns = {}
-local laggerRealCF, laggerChar = nil, nil
-local laggerOffset = CFrame.new()
-local laggerLastChange = 0
 
-local function laggerNewOffset()
-    local angle = math.random() * math.pi * 2
-    local radius = math.random(15, 25) / 10
-    laggerOffset = CFrame.new(math.cos(angle) * radius, 0, math.sin(angle) * radius)
+local function laggerSetLimit(kbps)
+    pcall(function() NetworkClient:SetOutgoingKBPSLimit(kbps) end)
 end
 
-LocalPlayer.CharacterAdded:Connect(function()
-    laggerRealCF = nil
-    laggerChar = nil
-end)
-
 local function startLagger()
-    laggerNewOffset()
-    laggerConns.heartbeat = RunService.Heartbeat:Connect(function()
-        local root, hum = getRoot(), getHum()
-        if not root or not hum or hum.Health <= 0 then return end
-        if tick() - laggerLastChange > 0.25 then
-            laggerLastChange = tick()
-            laggerNewOffset()
+    local ok = pcall(function() NetworkClient:SetOutgoingKBPSLimit(100000) end)
+    if not ok then
+        notify("Packet lag not supported on this executor")
+        return
+    end
+    task.spawn(function()
+        while S.Lagger and _G.SABHubRunning do
+            laggerSetLimit(1)      -- choke: opponents see you frozen
+            task.wait(0.35)
+            laggerSetLimit(100000) -- release: you teleport for them
+            task.wait(0.15)
         end
-        laggerChar = getChar()
-        laggerRealCF = root.CFrame
-        root.CFrame = laggerRealCF * laggerOffset
-        hum.WalkSpeed = S.LaggerSpeed
+        laggerSetLimit(100000)
     end)
+    -- speed + anti-fling clamp
     laggerConns.stepped = RunService.Stepped:Connect(function()
         local root, hum = getRoot(), getHum()
         if not root or not hum or hum.Health <= 0 then return end
-        if laggerRealCF and laggerChar == getChar()
-            and (root.Position - laggerRealCF.Position).Magnitude < 25 then
-            root.CFrame = laggerRealCF
+        hum.WalkSpeed = S.LaggerSpeed
+        local vel = root.AssemblyLinearVelocity
+        local horiz = Vector3.new(vel.X, 0, vel.Z)
+        local cap = S.LaggerSpeed + 25
+        if horiz.Magnitude > cap then
+            local scaled = horiz.Unit * cap
+            root.AssemblyLinearVelocity = Vector3.new(scaled.X, math.clamp(vel.Y, -50, 50), scaled.Z)
         end
+        root.AssemblyAngularVelocity = Vector3.zero
     end)
 end
 
 local function stopLagger()
+    laggerSetLimit(100000)
     for _, conn in pairs(laggerConns) do
         conn:Disconnect()
     end
     laggerConns = {}
-    local root, hum = getRoot(), getHum()
-    if root and laggerRealCF and laggerChar == getChar()
-        and (root.Position - laggerRealCF.Position).Magnitude < 25 then
-        root.CFrame = laggerRealCF
-    end
+    local hum = getHum()
     if hum and not S.Speed then
         hum.WalkSpeed = 16
     end
-    laggerRealCF = nil
-    laggerChar = nil
 end
 
 --=====================================================
@@ -366,7 +360,7 @@ addToggle("Infinite Jump", "InfJump")
 addToggle("Anti Ragdoll", "AntiRagdoll")
 
 addLabel("— PvP —")
-addToggle("Lagger (desync + speed)", "Lagger", function(on)
+addToggle("Packet Lagger + Speed", "Lagger", function(on)
     if on then startLagger() else stopLagger() end
 end)
 addSlider("Lagger Speed", "LaggerSpeed", 16, 200, 50)

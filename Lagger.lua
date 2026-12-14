@@ -1,4 +1,4 @@
--- Lagger.lua v4
+-- Lagger.lua v6 (packet lagger)
 -- Opponent desync/lagger + speed for Steal a Brainrot (Delta / mobile friendly)
 -- Keyless. Run it in Delta, tap Lagger ON. Tap again or X to turn off.
 -- v3 fixes: buttons work on touch (drag only from title bar), no velocity
@@ -23,72 +23,57 @@ local function getParts()
 	return char, hrp, hum
 end
 
--- Desync state
-local realCFrame = nil
-local stateChar = nil
-local fakeOffset = CFrame.new()
-local lastOffsetChange = 0
+-- Packet lag: choke outgoing movement packets in short bursts.
+-- Opponents see you frozen, then teleporting. Your character is
+-- never moved, so there is no physics fling.
+local NetworkClient = game:GetService("NetworkClient")
 
-local function newOffset()
-	local angle = math.random() * math.pi * 2
-	local radius = math.random(15, 25) / 10
-	fakeOffset = CFrame.new(math.cos(angle) * radius, 0, math.sin(angle) * radius)
+local function setLimit(kbps)
+	pcall(function() NetworkClient:SetOutgoingKBPSLimit(kbps) end)
 end
-
-player.CharacterAdded:Connect(function()
-	realCFrame = nil
-	stateChar = nil
-end)
 
 local function startLagger()
 	if laggerOn then return end
+	local ok = pcall(function() NetworkClient:SetOutgoingKBPSLimit(100000) end)
+	if not ok then return end
 	laggerOn = true
-	newOffset()
-
-	-- Heartbeat (after physics): replicate a slightly offset position
-	connections.heartbeat = RunService.Heartbeat:Connect(function()
-		local char, hrp, hum = getParts()
-		if not hrp or not hum or hum.Health <= 0 then return end
-
-		if tick() - lastOffsetChange > 0.25 then
-			lastOffsetChange = tick()
-			newOffset()
+	task.spawn(function()
+		while laggerOn do
+			setLimit(1)
+			task.wait(0.35)
+			setLimit(100000)
+			task.wait(0.15)
 		end
-
-		stateChar = char
-		realCFrame = hrp.CFrame
-		hrp.CFrame = realCFrame * fakeOffset
-		hum.WalkSpeed = speed
+		setLimit(100000)
 	end)
-
-	-- Stepped (before physics): real position back, speed push
+	-- speed + anti-fling clamp
 	connections.stepped = RunService.Stepped:Connect(function()
-		local char, hrp, hum = getParts()
+		local _, hrp, hum = getParts()
 		if not hrp or not hum or hum.Health <= 0 then return end
-		if realCFrame and stateChar == char
-			and (hrp.Position - realCFrame.Position).Magnitude < 25 then
-			hrp.CFrame = realCFrame
+		hum.WalkSpeed = speed
+		local vel = hrp.AssemblyLinearVelocity
+		local horiz = Vector3.new(vel.X, 0, vel.Z)
+		local cap = speed + 25
+		if horiz.Magnitude > cap then
+			local scaled = horiz.Unit * cap
+			hrp.AssemblyLinearVelocity = Vector3.new(scaled.X, math.clamp(vel.Y, -50, 50), scaled.Z)
 		end
+		hrp.AssemblyAngularVelocity = Vector3.zero
 	end)
 end
 
 local function stopLagger()
 	if not laggerOn then return end
 	laggerOn = false
+	setLimit(100000)
 	for _, conn in pairs(connections) do
 		conn:Disconnect()
 	end
 	connections = {}
-	local char, hrp, hum = getParts()
-	if hrp and realCFrame and stateChar == char
-		and (hrp.Position - realCFrame.Position).Magnitude < 25 then
-		hrp.CFrame = realCFrame
-	end
+	local _, _, hum = getParts()
 	if hum then
 		hum.WalkSpeed = 16
 	end
-	realCFrame = nil
-	stateChar = nil
 end
 
 -- GUI
