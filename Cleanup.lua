@@ -1,4 +1,4 @@
--- Cleanup.lua v2 - remove ALL script menus from screen + reset
+-- Cleanup.lua v3 - remove script menus only, keep game UI
 -- Run this before executing a new script.
 
 local Players = game:GetService("Players")
@@ -25,19 +25,26 @@ pcall(function()
 	end
 end)
 
--- 4) Wipe every GUI from screen, including scripts with no X button.
--- Script menus hide in gethui/CoreGui/PlayerGui. Game UI in PlayerGui
--- goes too, but it comes back when you respawn or rejoin.
-for _, container in ipairs({
-	game:GetService("CoreGui"),
-	lp:FindFirstChild("PlayerGui"),
-}) do
-	if container then
-		for _, gui in ipairs(container:GetChildren()) do
-			if gui:IsA("ScreenGui") or gui:IsA("BillboardGui")
-				or gui:IsA("SurfaceGui") or gui:IsA("Frame") then
-				pcall(function() gui:Destroy() end)
-			end
+-- 4) Remove script menus only, including ones with no X button.
+-- Script menus live in gethui/CoreGui; game UI lives in PlayerGui
+-- and is left alone, except known script names there.
+local knownGuis = {
+	SABHubGui = true, MahyarLagger = true, SABFinderGui = true,
+	SABBotGui = true, ViolettePacketLagger = true, BlindPacketLagger = true,
+}
+pcall(function()
+	for _, gui in ipairs(game:GetService("CoreGui"):GetChildren()) do
+		if gui:IsA("ScreenGui") or gui:IsA("BillboardGui")
+			or gui:IsA("SurfaceGui") or gui:IsA("Frame") then
+			pcall(function() gui:Destroy() end)
+		end
+	end
+end)
+local playerGui = lp:FindFirstChild("PlayerGui")
+if playerGui then
+	for _, gui in ipairs(playerGui:GetChildren()) do
+		if knownGuis[gui.Name] then
+			pcall(function() gui:Destroy() end)
 		end
 	end
 end
