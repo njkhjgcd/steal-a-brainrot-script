@@ -1,19 +1,14 @@
--- Lagger.lua v2
+-- Lagger.lua v3
 -- Opponent desync/lagger + speed for Steal a Brainrot (Delta / mobile friendly)
--- Keyless. Run it in Delta, tap Lagger ON.
--- What it does:
---   * Strong desync: opponents see your character teleporting around,
---     their hits do not register and the anti-cheat keeps pulling
---     them back. For them it feels like you are frozen/lagging.
---   * Speed: velocity-based speed (default 100) so you keep running
---     fast without getting stuck or slowed down.
--- Note: no client script can truly freeze another player's character.
--- Scripts that "freeze everyone" lag the whole server, lag you too,
--- and get kicked/banned fast. This is the strong, usable version.
+-- Keyless. Run it in Delta, tap Lagger ON. Tap again or X to turn off.
+-- v3 fixes: buttons work on touch (drag only from title bar), no velocity
+-- spikes (they were killing the user), smaller desync offset, and state
+-- resets on respawn so you never teleport back to where you died.
 -- Test on an alt account first.
 
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
 local player = Players.LocalPlayer
 
 local laggerOn = false
@@ -30,59 +25,54 @@ end
 
 -- Desync state
 local realCFrame = nil
-local realVelocity = nil
+local stateChar = nil
 local fakeOffset = CFrame.new()
 local lastOffsetChange = 0
 
 local function newOffset()
 	local angle = math.random() * math.pi * 2
-	local radius = math.random(8, 14)
+	local radius = math.random(3, 5)
 	fakeOffset = CFrame.new(math.cos(angle) * radius, 0, math.sin(angle) * radius)
-		* CFrame.Angles(0, math.random() * math.pi * 2, 0)
 end
+
+player.CharacterAdded:Connect(function()
+	realCFrame = nil
+	stateChar = nil
+end)
 
 local function startLagger()
 	if laggerOn then return end
 	laggerOn = true
 	newOffset()
 
-	-- Heartbeat (after physics): replicate a fake position, enforce speed
+	-- Heartbeat (after physics): replicate a slightly offset position
 	connections.heartbeat = RunService.Heartbeat:Connect(function()
-		local _, hrp, hum = getParts()
+		local char, hrp, hum = getParts()
 		if not hrp or not hum or hum.Health <= 0 then return end
 
-		-- switch the fake position fast: very choppy for opponents
-		if tick() - lastOffsetChange > 0.08 then
+		if tick() - lastOffsetChange > 0.2 then
 			lastOffsetChange = tick()
 			newOffset()
 		end
 
+		stateChar = char
 		realCFrame = hrp.CFrame
-		realVelocity = hrp.AssemblyLinearVelocity
 		hrp.CFrame = realCFrame * fakeOffset
-		-- velocity spike in the replicated state, restored before physics
-		hrp.AssemblyLinearVelocity = Vector3.new(
-			math.random(-120, 120), realVelocity.Y, math.random(-120, 120))
-
-		-- speed: keep WalkSpeed up and push velocity so anti-cheat
-		-- slowdowns do not stick you in place
 		hum.WalkSpeed = speed
 	end)
 
-	-- Stepped (before physics): real position/velocity back, so YOU
-	-- move and see normally, at full speed
+	-- Stepped (before physics): real position back, speed push
 	connections.stepped = RunService.Stepped:Connect(function()
-		local _, hrp, hum = getParts()
-		if not hrp or not hum then return end
-		if realCFrame then
+		local char, hrp, hum = getParts()
+		if not hrp or not hum or hum.Health <= 0 then return end
+		if realCFrame and stateChar == char
+			and (hrp.Position - realCFrame.Position).Magnitude < 25 then
 			hrp.CFrame = realCFrame
 		end
 		local md = hum.MoveDirection
 		if md.Magnitude > 0.1 then
-			local y = realVelocity and realVelocity.Y or hrp.AssemblyLinearVelocity.Y
-			hrp.AssemblyLinearVelocity = Vector3.new(md.X * speed, y, md.Z * speed)
-		elseif realVelocity then
-			hrp.AssemblyLinearVelocity = realVelocity
+			local vel = hrp.AssemblyLinearVelocity
+			hrp.AssemblyLinearVelocity = Vector3.new(md.X * speed, vel.Y, md.Z * speed)
 		end
 	end)
 end
@@ -94,18 +84,16 @@ local function stopLagger()
 		conn:Disconnect()
 	end
 	connections = {}
-	local _, hrp, hum = getParts()
-	if hrp and realCFrame then
+	local char, hrp, hum = getParts()
+	if hrp and realCFrame and stateChar == char
+		and (hrp.Position - realCFrame.Position).Magnitude < 25 then
 		hrp.CFrame = realCFrame
-	end
-	if hrp and realVelocity then
-		hrp.AssemblyLinearVelocity = realVelocity
 	end
 	if hum then
 		hum.WalkSpeed = 16
 	end
 	realCFrame = nil
-	realVelocity = nil
+	stateChar = nil
 end
 
 -- GUI
@@ -127,12 +115,17 @@ frame.Size = UDim2.new(0, 210, 0, 160)
 frame.Position = UDim2.new(0.5, -105, 0.35, 0)
 frame.BackgroundColor3 = Color3.fromRGB(25, 25, 30)
 frame.BorderSizePixel = 0
-frame.Active = true
-frame.Draggable = true
 frame.Parent = gui
 
+-- Title bar (drag handle; frame itself is NOT Draggable so buttons
+-- stay tappable on touch screens)
+local titleBar = Instance.new("Frame")
+titleBar.Size = UDim2.new(1, 0, 0, 36)
+titleBar.BackgroundTransparency = 1
+titleBar.Parent = frame
+
 local title = Instance.new("TextLabel")
-title.Size = UDim2.new(1, -40, 0, 34)
+title.Size = UDim2.new(1, -44, 1, 0)
 title.Position = UDim2.new(0, 10, 0, 0)
 title.BackgroundTransparency = 1
 title.Text = "Lagger"
@@ -140,11 +133,35 @@ title.TextColor3 = Color3.fromRGB(255, 255, 255)
 title.Font = Enum.Font.GothamBold
 title.TextSize = 18
 title.TextXAlignment = Enum.TextXAlignment.Left
-title.Parent = frame
+title.Parent = titleBar
+
+local dragging, dragStart, frameStart
+titleBar.InputBegan:Connect(function(input)
+	if input.UserInputType == Enum.UserInputType.Touch
+		or input.UserInputType == Enum.UserInputType.MouseButton1 then
+		dragging = true
+		dragStart = input.Position
+		frameStart = frame.Position
+	end
+end)
+UserInputService.InputChanged:Connect(function(input)
+	if dragging and (input.UserInputType == Enum.UserInputType.Touch
+		or input.UserInputType == Enum.UserInputType.MouseMovement) then
+		local delta = input.Position - dragStart
+		frame.Position = UDim2.new(frameStart.X.Scale, frameStart.X.Offset + delta.X,
+			frameStart.Y.Scale, frameStart.Y.Offset + delta.Y)
+	end
+end)
+UserInputService.InputEnded:Connect(function(input)
+	if input.UserInputType == Enum.UserInputType.Touch
+		or input.UserInputType == Enum.UserInputType.MouseButton1 then
+		dragging = false
+	end
+end)
 
 local closeBtn = Instance.new("TextButton")
-closeBtn.Size = UDim2.new(0, 34, 0, 34)
-closeBtn.Position = UDim2.new(1, -38, 0, 2)
+closeBtn.Size = UDim2.new(0, 36, 0, 36)
+closeBtn.Position = UDim2.new(1, -38, 0, 0)
 closeBtn.BackgroundTransparency = 1
 closeBtn.Text = "X"
 closeBtn.TextColor3 = Color3.fromRGB(255, 90, 90)
