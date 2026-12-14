@@ -1,4 +1,4 @@
--- Cleanup.lua v3 - remove script menus only, keep game UI
+-- Cleanup.lua v4 - remove script menus only, keep game + Roblox UI
 -- Run this before executing a new script.
 
 local Players = game:GetService("Players")
@@ -32,19 +32,17 @@ local knownGuis = {
 	SABHubGui = true, MahyarLagger = true, SABFinderGui = true,
 	SABBotGui = true, ViolettePacketLagger = true, BlindPacketLagger = true,
 }
-pcall(function()
-	for _, gui in ipairs(game:GetService("CoreGui"):GetChildren()) do
-		if gui:IsA("ScreenGui") or gui:IsA("BillboardGui")
-			or gui:IsA("SurfaceGui") or gui:IsA("Frame") then
-			pcall(function() gui:Destroy() end)
-		end
-	end
-end)
-local playerGui = lp:FindFirstChild("PlayerGui")
-if playerGui then
-	for _, gui in ipairs(playerGui:GetChildren()) do
-		if knownGuis[gui.Name] then
-			pcall(function() gui:Destroy() end)
+-- CoreGui also holds Roblox's own menu/chat: only known script
+-- names are removed there and in PlayerGui, nothing else.
+for _, container in ipairs({
+	game:GetService("CoreGui"),
+	lp:FindFirstChild("PlayerGui"),
+}) do
+	if container then
+		for _, gui in ipairs(container:GetChildren()) do
+			if knownGuis[gui.Name] then
+				pcall(function() gui:Destroy() end)
+			end
 		end
 	end
 end
